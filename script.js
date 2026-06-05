@@ -239,6 +239,72 @@ async function toggleMotionMode() {
   }
 }
 
+// ══════════════════════════════════════════════════════════
+//  OAuth 登录状态管理
+// ══════════════════════════════════════════════════════════
+
+function login() {
+  window.location.href = "/login/github";
+}
+
+function logout() {
+  window.location.href = "/logout";
+}
+
+async function checkLoginStatus() {
+  try {
+    const res = await fetch("/me");
+    if (!res.ok) {
+      showLoggedOut();
+      return;
+    }
+    const data = await res.json();
+    if (data.logged_in) {
+      showLoggedIn(data.username, data.avatar_url);
+    } else {
+      showLoggedOut();
+    }
+  } catch (err) {
+    console.error("checkLoginStatus failed:", err);
+    showLoggedOut();
+  }
+}
+
+function showLoggedIn(username, avatarUrl) {
+  const statusEl = document.getElementById("auth-status");
+  const loginBtn = document.getElementById("auth-login-btn");
+  const userEl = document.getElementById("auth-user");
+  const avatarEl = document.getElementById("auth-avatar");
+  const usernameEl = document.getElementById("auth-username");
+  const logoutBtn = document.getElementById("auth-logout-btn");
+
+  if (statusEl) statusEl.textContent = "已登录";
+  if (loginBtn) loginBtn.style.display = "none";
+  if (userEl) userEl.style.display = "inline-flex";
+  if (avatarEl) avatarEl.src = avatarUrl;
+  if (usernameEl) usernameEl.textContent = username;
+  if (logoutBtn) logoutBtn.style.display = "inline-block";
+}
+
+function showLoggedOut() {
+  const statusEl = document.getElementById("auth-status");
+  const loginBtn = document.getElementById("auth-login-btn");
+  const userEl = document.getElementById("auth-user");
+  const logoutBtn = document.getElementById("auth-logout-btn");
+
+  if (statusEl) statusEl.textContent = "未登录";
+  if (loginBtn) loginBtn.style.display = "inline-block";
+  if (userEl) userEl.style.display = "none";
+  if (logoutBtn) logoutBtn.style.display = "none";
+}
+
+// 页面加载时检查登录状态
+checkLoginStatus();
+
+// ══════════════════════════════════════════════════════════
+//  Service Worker
+// ══════════════════════════════════════════════════════════
+
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker

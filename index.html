@@ -18,6 +18,16 @@
 </head>
 <body>
   <div class="container">
+    <div id="auth-bar">
+      <span id="auth-status">未登录</span>
+      <button id="auth-login-btn" class="auth-btn" onclick="login()">GitHub 登录</button>
+      <span id="auth-user" style="display:none">
+        <img id="auth-avatar" class="auth-avatar" alt="avatar" />
+        <span id="auth-username"></span>
+      </span>
+      <button id="auth-logout-btn" class="auth-btn" style="display:none" onclick="logout()">退出登录</button>
+    </div>
+
     <button class="dir-btn" onclick="playSound('up')">↑</button>
 
     <div class="middle-row">
