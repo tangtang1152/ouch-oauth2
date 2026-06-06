@@ -271,6 +271,7 @@ async function checkLoginStatus() {
 }
 
 function showLoggedIn(username, avatarUrl) {
+  const authBar = document.getElementById("auth-bar");
   const statusEl = document.getElementById("auth-status");
   const loginBtn = document.getElementById("auth-login-btn");
   const userEl = document.getElementById("auth-user");
@@ -284,9 +285,11 @@ function showLoggedIn(username, avatarUrl) {
   if (avatarEl) avatarEl.src = avatarUrl;
   if (usernameEl) usernameEl.textContent = username;
   if (logoutBtn) logoutBtn.style.display = "inline-block";
+  if (authBar) authBar.style.visibility = "visible";
 }
 
 function showLoggedOut() {
+  const authBar = document.getElementById("auth-bar");
   const statusEl = document.getElementById("auth-status");
   const loginBtn = document.getElementById("auth-login-btn");
   const userEl = document.getElementById("auth-user");
@@ -296,6 +299,7 @@ function showLoggedOut() {
   if (loginBtn) loginBtn.style.display = "inline-block";
   if (userEl) userEl.style.display = "none";
   if (logoutBtn) logoutBtn.style.display = "none";
+  if (authBar) authBar.style.visibility = "visible";
 }
 
 // 页面加载时检查登录状态

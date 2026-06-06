@@ -115,15 +115,23 @@ app.get("/login/github", (req, res) => {
 
 // GET /oauth/callback — GitHub 回调
 app.get("/oauth/callback", async (req, res) => {
-  const { code, state } = req.query;
+  const { code, state, error } = req.query;
+
+  // 0. 用户点 Cancel → 清 state cookie，回首页
+  if (error === "access_denied") {
+    res.clearCookie(OAUTH_STATE_KEY, COOKIE_OPTS);
+    return res.redirect("/");
+  }
 
   // 1. 校验 state → 防 CSRF
   if (!state || !verifyOAuthStateCookie(res, req, state)) {
-    return res.status(403).send("Invalid state parameter — possible CSRF attack.");
+    // state 缺失可能是用户直接访问 callback URL，静默回首页
+    res.clearCookie(OAUTH_STATE_KEY, COOKIE_OPTS);
+    return res.redirect("/");
   }
 
   if (!code) {
-    return res.status(400).send("Missing authorization code.");
+    return res.redirect("/");
   }
 
   try {
