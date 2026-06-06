@@ -1,7 +1,6 @@
 require("dotenv").config();
 
 const express = require("express");
-const session = require("express-session");
 const crypto = require("crypto");
 const path = require("path");
 
@@ -11,19 +10,85 @@ const PORT = process.env.PORT || 9000;
 // 信任反向代理（SCF / Render 等平台需要）
 app.set("trust proxy", 1);
 
-// ── Session ──────────────────────────────────────────────
-app.use(
-  session({
-    secret: process.env.SESSION_SECRET || "ouch-dev-secret-change-me",
-    resave: false,
-    saveUninitialized: false,
-    cookie: {
-      secure: process.env.NODE_ENV === "production",
-      httpOnly: true,
-      maxAge: 24 * 60 * 60 * 1000, // 24h
-    },
-  })
-);
+// ══════════════════════════════════════════════════════════
+//  签名 Cookie 工具（无状态，SCF 多实例安全）
+// ══════════════════════════════════════════════════════════
+
+const SECRET = process.env.SESSION_SECRET || "ouch-dev-change-me";
+const OAUTH_STATE_KEY = "oauth_state";
+const OAUTH_STATE_TTL = 10 * 60 * 1000;   // 10 分钟
+const AUTH_USER_KEY = "auth_user";
+const AUTH_USER_TTL = 24 * 60 * 60 * 1000; // 24 小时
+const COOKIE_OPTS = {
+  secure: process.env.NODE_ENV === "production",
+  httpOnly: true,
+  sameSite: "lax",
+  path: "/",
+};
+
+function getCookie(req, name) {
+  if (!req.headers.cookie) return undefined;
+  const match = req.headers.cookie.match(
+    new RegExp(`(?:^|; )${name}=([^;]*)`)
+  );
+  return match ? decodeURIComponent(match[1]) : undefined;
+}
+
+function hmac(payload) {
+  return crypto.createHmac("sha256", SECRET).update(payload).digest("hex");
+}
+
+function verifyHMAC(payload, sig) {
+  const expected = hmac(payload);
+  if (sig.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+}
+
+// ── OAuth state cookie ────────────────────────────────────
+function setOAuthStateCookie(res, state) {
+  res.cookie(OAUTH_STATE_KEY, `${state}.${hmac(state)}`, {
+    ...COOKIE_OPTS,
+    maxAge: OAUTH_STATE_TTL,
+  });
+}
+
+function verifyOAuthStateCookie(res, req, state) {
+  const cookieVal = getCookie(req, OAUTH_STATE_KEY);
+  if (!cookieVal) return false;
+  res.clearCookie(OAUTH_STATE_KEY, COOKIE_OPTS); // 用后即焚
+  const parts = cookieVal.split(".");
+  if (parts.length !== 2) return false;
+  const [cookieState, sig] = parts;
+  return cookieState === state && verifyHMAC(state, sig);
+}
+
+// ── Auth user cookie ──────────────────────────────────────
+function setAuthUserCookie(res, username, avatar_url) {
+  const payload = JSON.stringify({ u: username, a: avatar_url });
+  res.cookie(AUTH_USER_KEY, `${payload}.${hmac(payload)}`, {
+    ...COOKIE_OPTS,
+    maxAge: AUTH_USER_TTL,
+  });
+}
+
+function getUserFromCookie(req) {
+  const cookieVal = getCookie(req, AUTH_USER_KEY);
+  if (!cookieVal) return null;
+  const idx = cookieVal.lastIndexOf(".");
+  if (idx < 0) return null;
+  const payload = cookieVal.slice(0, idx);
+  const sig = cookieVal.slice(idx + 1);
+  if (!verifyHMAC(payload, sig)) return null;
+  try {
+    return JSON.parse(payload);
+  } catch {
+    return null;
+  }
+}
+
+function clearAuthUserCookie(res) {
+  res.clearCookie(AUTH_USER_KEY, COOKIE_OPTS);
+}
 
 // ══════════════════════════════════════════════════════════
 //  OAuth 路由
@@ -36,7 +101,7 @@ const GITHUB_USER = "https://api.github.com/user";
 // GET /login/github — 重定向到 GitHub 授权页
 app.get("/login/github", (req, res) => {
   const state = crypto.randomUUID();
-  req.session.oauth_state = state;
+  setOAuthStateCookie(res, state);
 
   const params = new URLSearchParams({
     client_id: process.env.GITHUB_CLIENT_ID,
@@ -53,17 +118,16 @@ app.get("/oauth/callback", async (req, res) => {
   const { code, state } = req.query;
 
   // 1. 校验 state → 防 CSRF
-  if (!state || state !== req.session.oauth_state) {
+  if (!state || !verifyOAuthStateCookie(res, req, state)) {
     return res.status(403).send("Invalid state parameter — possible CSRF attack.");
   }
-  delete req.session.oauth_state;
 
   if (!code) {
     return res.status(400).send("Missing authorization code.");
   }
 
   try {
-    // 2. code 换 access_token（服务端到服务端）
+    // 2. code 换 access_token
     const tokenRes = await fetch(GITHUB_TOKEN, {
       method: "POST",
       headers: {
@@ -98,53 +162,44 @@ app.get("/oauth/callback", async (req, res) => {
       return res.status(400).send(`User fetch failed: ${userData.message}`);
     }
 
-    // 4. 存入 session
-    req.session.user_id = userData.id;
-    req.session.username = userData.login;
-    req.session.avatar_url = userData.avatar_url;
+    // 4. 写签名 auth_user cookie（无状态，多实例安全）
+    setAuthUserCookie(res, userData.login, userData.avatar_url);
 
     res.redirect("/");
   } catch (err) {
-    console.error("OAuth callback error:", err);
+    console.error("OAuth callback error:", err.message || err);
+    console.error("Stack:", err.stack);
     res.status(500).send("OAuth callback error. Please try again.");
   }
 });
 
-// GET /logout — 销毁 session
+// GET /logout — 清除登录 cookie
 app.get("/logout", (req, res) => {
-  req.session.destroy((err) => {
-    if (err) {
-      console.error("Logout error:", err);
-      return res.status(500).send("Logout failed.");
-    }
-    res.clearCookie("connect.sid");
-    res.redirect("/");
-  });
+  clearAuthUserCookie(res);
+  res.redirect("/");
 });
 
-// GET /me — 返回当前用户信息
+// GET /me — 从 cookie 读取当前用户信息
 app.get("/me", (req, res) => {
-  if (!req.session.user_id) {
+  const user = getUserFromCookie(req);
+  if (!user) {
     return res.status(401).json({ logged_in: false });
   }
 
   res.json({
     logged_in: true,
-    username: req.session.username,
-    avatar_url: req.session.avatar_url,
+    username: user.u,
+    avatar_url: user.a,
   });
 });
 
 // ══════════════════════════════════════════════════════════
-//  静态文件（放在路由之后，确保 API 路由优先匹配）
+//  静态文件
 // ══════════════════════════════════════════════════════════
 
-// SCF 代理层绕过 Express 的 setHeader，直接通过 res.writeHead 在
-// 响应行写入阶段锁定 Content-Disposition，阻止代理层追加 attachment。
 app.use((req, res, next) => {
   const origWriteHead = res.writeHead;
   res.writeHead = function (statusCode, statusMessage, headers) {
-    // 确保 Content-Disposition 出现在 writeHead 的 headers 参数里
     if (typeof statusMessage === "object") {
       headers = statusMessage;
       statusMessage = undefined;
@@ -166,7 +221,6 @@ app.use(express.static(__dirname));
 
 // ── 辅助函数 ─────────────────────────────────────────────
 function resolveCallbackURL(req) {
-  // 优先用环境变量 BASE_URL（套了 CDN/Worker 反代时用外层域名）
   if (process.env.BASE_URL) {
     return `${process.env.BASE_URL}/oauth/callback`;
   }
@@ -175,7 +229,7 @@ function resolveCallbackURL(req) {
   return `${protocol}://${host}/oauth/callback`;
 }
 
-// ── 启动（仅本地运行时监听端口，云函数忽略） ─────────────
+// ── 启动 ─────────────────────────────────────────────────
 if (require.main === module) {
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`ouch-oauth2 server running at http://localhost:${PORT}`);
