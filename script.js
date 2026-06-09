@@ -272,34 +272,19 @@ async function checkLoginStatus() {
 
 function showLoggedIn(username, avatarUrl) {
   const authBar = document.getElementById("auth-bar");
-  const statusEl = document.getElementById("auth-status");
-  const loginBtn = document.getElementById("auth-login-btn");
   const userEl = document.getElementById("auth-user");
   const avatarEl = document.getElementById("auth-avatar");
   const usernameEl = document.getElementById("auth-username");
-  const logoutBtn = document.getElementById("auth-logout-btn");
 
-  if (statusEl) statusEl.textContent = "已登录";
-  if (loginBtn) loginBtn.style.display = "none";
   if (userEl) userEl.style.display = "inline-flex";
   if (avatarEl) avatarEl.src = avatarUrl;
   if (usernameEl) usernameEl.textContent = username;
-  if (logoutBtn) logoutBtn.style.display = "inline-block";
   if (authBar) authBar.style.visibility = "visible";
 }
 
 function showLoggedOut() {
-  const authBar = document.getElementById("auth-bar");
-  const statusEl = document.getElementById("auth-status");
-  const loginBtn = document.getElementById("auth-login-btn");
-  const userEl = document.getElementById("auth-user");
-  const logoutBtn = document.getElementById("auth-logout-btn");
-
-  if (statusEl) statusEl.textContent = "未登录";
-  if (loginBtn) loginBtn.style.display = "inline-block";
-  if (userEl) userEl.style.display = "none";
-  if (logoutBtn) logoutBtn.style.display = "none";
-  if (authBar) authBar.style.visibility = "visible";
+  // 用户能看到 index.html 时必然已登录，这里作为兜底：跳回登录页
+  window.location.href = "/login";
 }
 
 // 页面加载时检查登录状态

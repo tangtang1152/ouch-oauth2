@@ -19,13 +19,11 @@
 <body>
   <div class="container">
     <div id="auth-bar" style="visibility:hidden">
-      <span id="auth-status">加载中</span>
-      <button id="auth-login-btn" class="auth-btn" onclick="login()">GitHub 登录</button>
-      <span id="auth-user" style="display:none">
+      <span id="auth-user">
         <img id="auth-avatar" class="auth-avatar" alt="avatar" />
         <span id="auth-username"></span>
       </span>
-      <button id="auth-logout-btn" class="auth-btn" style="display:none" onclick="logout()">退出登录</button>
+      <button id="auth-logout-btn" class="auth-btn" onclick="logout()">退出登录</button>
     </div>
 
     <button class="dir-btn" onclick="playSound('up')">↑</button>

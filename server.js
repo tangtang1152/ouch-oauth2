@@ -97,6 +97,15 @@ function clearAuthUserCookie(res) {
 const GITHUB_AUTH = "https://github.com/login/oauth/authorize";
 const GITHUB_TOKEN = "https://github.com/login/oauth/access_token";
 const GITHUB_USER = "https://api.github.com/user";
+const FETCH_TIMEOUT = 8000; // 8 秒超时
+
+function fetchWithTimeout(url, options, timeoutMs = FETCH_TIMEOUT) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, { ...options, signal: controller.signal }).finally(() =>
+    clearTimeout(timer)
+  );
+}
 
 // GET /login/github — 重定向到 GitHub 授权页
 app.get("/login/github", (req, res) => {
@@ -117,26 +126,26 @@ app.get("/login/github", (req, res) => {
 app.get("/oauth/callback", async (req, res) => {
   const { code, state, error } = req.query;
 
-  // 0. 用户点 Cancel → 清 state cookie，回首页
+  // 0. 用户点 Cancel → 清 state cookie，回登录页
   if (error === "access_denied") {
     res.clearCookie(OAUTH_STATE_KEY, COOKIE_OPTS);
-    return res.redirect("/");
+    return res.redirect("/login");
   }
 
   // 1. 校验 state → 防 CSRF
   if (!state || !verifyOAuthStateCookie(res, req, state)) {
-    // state 缺失可能是用户直接访问 callback URL，静默回首页
+    // state 缺失可能是用户直接访问 callback URL，回登录页
     res.clearCookie(OAUTH_STATE_KEY, COOKIE_OPTS);
-    return res.redirect("/");
+    return res.redirect("/login");
   }
 
   if (!code) {
-    return res.redirect("/");
+    return res.redirect("/login");
   }
 
   try {
     // 2. code 换 access_token
-    const tokenRes = await fetch(GITHUB_TOKEN, {
+    const tokenRes = await fetchWithTimeout(GITHUB_TOKEN, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -157,7 +166,7 @@ app.get("/oauth/callback", async (req, res) => {
     }
 
     // 3. 获取用户信息
-    const userRes = await fetch(GITHUB_USER, {
+    const userRes = await fetchWithTimeout(GITHUB_USER, {
       headers: {
         Authorization: `Bearer ${tokenData.access_token}`,
         Accept: "application/json",
@@ -181,14 +190,15 @@ app.get("/oauth/callback", async (req, res) => {
   }
 });
 
-// GET /logout — 清除登录 cookie
+// GET /logout — 清除登录 cookie，回到登录页
 app.get("/logout", (req, res) => {
   clearAuthUserCookie(res);
-  res.redirect("/");
+  res.redirect("/login");
 });
 
 // GET /me — 从 cookie 读取当前用户信息
 app.get("/me", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   const user = getUserFromCookie(req);
   if (!user) {
     return res.status(401).json({ logged_in: false });
@@ -199,6 +209,30 @@ app.get("/me", (req, res) => {
     username: user.u,
     avatar_url: user.a,
   });
+});
+
+// GET /login — 登录门禁页（公开）
+app.get("/login", (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  // 已登录就直接进主页面
+  if (getUserFromCookie(req)) {
+    return res.redirect("/");
+  }
+  res.sendFile(path.join(__dirname, "login.html"));
+});
+
+// ══════════════════════════════════════════════════════════
+//  登录门禁：未登录无法访问主页面
+// ══════════════════════════════════════════════════════════
+
+app.get(["/", "/index.html"], (req, res, next) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  if (!getUserFromCookie(req)) {
+    return res.redirect("/login");
+  }
+  next();
 });
 
 // ══════════════════════════════════════════════════════════
